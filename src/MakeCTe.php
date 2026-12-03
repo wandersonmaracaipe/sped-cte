@@ -175,6 +175,10 @@ class MakeCTe
      * @var \DOMElement|null
      */
     private $ISUFEmit = null;
+    /** NT 2026.005: tpRegimeIBSCBS do emitente (depois do ISUFEmit). */
+    private $tpRegimeIBSCBS = null;
+    /** NT 2026.005: grupo IBSCBS/gTribSN (Simples Nacional). */
+    private $gTribSN = null;
     /**
      * Informações do Remetente das mercadorias transportadas pelo CT-e
      * @var \DOMNode
@@ -591,6 +595,10 @@ class MakeCTe
         if (!empty($this->ISUFEmit)) {
             $this->emit->appendChild($this->ISUFEmit);
         }
+        // NT 2026.005: tpRegimeIBSCBS é o último filho do emit (CRT, ISUFEmit, tpRegimeIBSCBS)
+        if (!empty($this->tpRegimeIBSCBS)) {
+            $this->emit->appendChild($this->tpRegimeIBSCBS);
+        }
 
         $this->dom->appChild($this->infCte, $this->emit, 'Falta tag "infCte"');
         if (!empty($this->rem)) {
@@ -631,6 +639,9 @@ class MakeCTe
                 }
                 if (isset($this->gTribCompraGov)) {
                     $this->dom->appChild($node, $this->gTribCompraGov, 'Falta tag "gIBSCBS"');
+                }
+                if (isset($this->gTribSN)) {
+                    $this->dom->appChild($this->IBSCBS, $this->gTribSN, 'Falta tag "IBSCBS"');
                 }
                 if (isset($this->gEstornoCred)) {
                     $this->dom->appChild($this->IBSCBS, $this->gEstornoCred, 'Falta tag "IBSCBS"');
@@ -1881,7 +1892,8 @@ class MakeCTe
             'xNome',
             'xFant',
             'CRT',
-            'ISUFEmit'
+            'ISUFEmit',
+            'tpRegimeIBSCBS'
         ];
         $std = $this->equilizeParameters($std, $possible);
         $identificador = '#97 <emit> - ';
@@ -1889,6 +1901,10 @@ class MakeCTe
         // NT 2026.002 §4: criado aqui e inserido antes do CRT no monta() (ordem do XSD).
         $this->ISUFEmit = !empty($std->ISUFEmit)
             ? $this->dom->createElement('ISUFEmit', $std->ISUFEmit)
+            : null;
+        // NT 2026.005: tpRegimeIBSCBS (1 a 4) - inserido depois do ISUFEmit no monta().
+        $this->tpRegimeIBSCBS = in_array((string) $std->tpRegimeIBSCBS, ['1', '2', '3', '4'], true)
+            ? $this->dom->createElement('tpRegimeIBSCBS', (string) $std->tpRegimeIBSCBS)
             : null;
         if (!empty($std->CNPJ)) {
             $this->dom->addChild(
@@ -5541,6 +5557,48 @@ class MakeCTe
         }
         $this->IBSCBS = $ibscbs;
         return $ibscbs;
+    }
+
+    /**
+     * NT 2026.005 CT-e (Simples Nacional) - grupo gTribSN dentro do IBSCBS (depois do gIBSCBS).
+     * gIBSSN só com pIBSSN/vIBSSN informados; gCBSSN só com pCBSSN/vCBSSN.
+     * CRT 1 sem regime regular: gIBSSN + gCBSSN (sem gIBSCBS). CRT 2 ou tpRegimeIBSCBS 3: só gCBSSN.
+     * IBSCBS/gTribSN
+     * @param stdClass $std
+     * @return DOMElement
+     * @throws DOMException
+     */
+    public function tagIBSCBSTribSN(stdClass $std): DOMElement
+    {
+        $possible = ['pIBSSN', 'vIBSSN', 'pCBSSN', 'vCBSSN'];
+        $std = $this->equilizeParameters($std, $possible);
+        $identificador = "<IBSCBS/gTribSN> -";
+        $gTribSN = $this->dom->createElement("gTribSN");
+        foreach (['IBS', 'CBS'] as $t) {
+            $p = $std->{"p{$t}SN"};
+            $v = $std->{"v{$t}SN"};
+            if (!is_numeric($p) || !is_numeric($v)) {
+                continue;
+            }
+            $g = $this->dom->createElement("g{$t}SN");
+            $this->dom->addChild(
+                $g,
+                "p{$t}SN",
+                $this->conditionalNumberFormatting($p, 4),
+                true,
+                "$identificador Aliquota efetiva do {$t} para os optantes do Simples (p{$t}SN)"
+            );
+            $this->dom->addChild(
+                $g,
+                "v{$t}SN",
+                $this->conditionalNumberFormatting($v),
+                true,
+                "$identificador Valor do {$t} para os optantes do Simples (v{$t}SN)"
+            );
+            $gTribSN->appendChild($g);
+        }
+        $this->gTribSN = $gTribSN;
+        return $gTribSN;
     }
 
     /**
